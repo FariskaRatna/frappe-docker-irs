@@ -1,0 +1,144 @@
+services:
+  # backend:
+  #   networks: [proxy]
+  #   healthcheck:
+  #     test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/method/ping"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 30
+  #     start_period: 30s
+
+  # websocket:
+  #   networks: [proxy]
+  #   healthcheck:
+  #     test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9000/socket.io/?EIO=4&transport=polling" ]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 30
+  #     start_period: 30s
+
+  port-site-1:
+    image: custom-erpnext:hrms-irs-1.0.2
+    command: ["nginx-entrypoint.sh"]
+    environment:
+      BACKEND: backend:8000
+      SOCKETIO: websocket:9000
+      FRAPPE_SITE_NAME_HEADER: "hrms.irs"
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      # - ../apps/hrms/hrms:/home/frappe/frappe-bench/apps/hrms
+    # ports:
+    #   - "80:8080"
+    depends_on:
+      - backend
+      - websocket
+    networks: [proxy]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request,sys; urllib.request.urlopen(\"http://127.0.0.1:8080/api/method/ping\", timeout=3); sys.exit(0)'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+
+  port-site-2:
+    image: custom-erpnext:hrms-irs-1.0.2
+    command: ["nginx-entrypoint.sh"]
+    environment:
+      BACKEND: backend:8000
+      SOCKETIO: websocket:9000
+      FRAPPE_SITE_NAME_HEADER: "hrms3.local"
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      # - ../apps/hrms/hrms:/home/frappe/frappe-bench/apps/hrms
+    # ports:
+    #   - "81:8080"
+    depends_on:
+      - backend
+      - websocket
+    networks: [proxy]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request,sys; urllib.request.urlopen(\"http://127.0.0.1:8080/api/method/ping\", timeout=3); sys.exit(0)'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    
+  caddy:
+    image: caddy:2-alpine
+    container_name: caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      # port-site-1:
+      #   condition: service_healthy
+      # port-site-2:
+      #   condition: service_healthy
+      - port-site-1
+      - port-site-2
+    networks:
+      - proxy
+
+  # === Database (MariaDB 10.6+) ===
+  mariadb:
+    image: mariadb:10.6
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-innodb-read-only-compressed
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-openterus633}
+    volumes:
+      - mariadb_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${DB_PASSWORD:-openterus633}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [proxy]
+
+  # === Redis for cache ===
+  redis-cache:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [proxy]
+
+
+  # === Redis for queue/socketio ===
+  redis-queue:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [proxy]
+
+  # publish HTTP untuk akses LAN
+  # frontend:
+  #   ports: []
+  #   networks: [proxy]
+
+volumes:
+  caddy_data:
+  caddy_config:
+  mariadb_data:
+  sites:
+
+networks:
+  proxy:
+    external: true
+    name: frappe_proxy
+    driver: bridge

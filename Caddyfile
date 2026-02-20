@@ -1,0 +1,28 @@
+# site utama
+hrms.irs {
+    encode zstd gzip
+    tls internal
+
+    header {
+        Permissions-Policy "geolocation=(self)"
+    }
+
+    reverse_proxy port-site-1:8080 {
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Forwarded-Host {host}
+    }
+}
+
+
+# site kedua opsional
+hrms3.local {
+    encode zstd gzip
+    tls internal
+    header {
+        Permissions-Policy "geolocation=(self)"
+    }
+    reverse_proxy port-site-2:8080 {
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Forwarded-Host {host}
+    }
+}
